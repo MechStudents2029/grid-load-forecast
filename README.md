@@ -214,6 +214,8 @@ Takeaways:
   Trees predict leaf averages, so rare extremes get shrunk toward typical
   hot days: the training window has only a few hours above 100°F (max
   104.7°F, June 2025), and peak days are exactly those extremes.
+- Per-month errors, the 10 highest-load days, holiday-day errors and feature
+  importance are in [`docs/results-day2.md`](docs/results-day2.md).
 
 ## Quickstart
 
