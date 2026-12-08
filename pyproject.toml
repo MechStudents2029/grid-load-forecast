@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gridload"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hourly NYC electricity load forecasting from public NYISO and Open-Meteo data"
 readme = "README.md"
 license = { text = "MIT" }

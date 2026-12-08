@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.0 — 2026-12-08 (Day 2)
+
+### Added
+- `gridload.holidays`: rule-based US federal + NY State holiday calendar
+  (observed-date rules; major/minor/NY-only/bridge categories; days adjacent
+  to major holidays).
+- `gridload.gbm_features`: per-origin feature table with no look-ahead:
+  lagged load (≥ 24 h for lead 1 d, ≥ 48 h for lead 2 d), masked when not yet
+  observed at the origin (DST fall-back day), last-full-day load stats,
+  weather and calendar features.
+- `gridload.gbm`: `HistGradientBoostingRegressor` on log load.
+- `gridload.backtest`: monthly expanding-window rolling-origin backtest and
+  daily-peak metrics.
+- `scripts/gbm.py`, writing `results/day2_gbm.json`.
+- Docs: Day 2 error analysis (`docs/results-day2.md`).
+- Tests: holiday rules, leakage checks, fold boundaries, peak metrics, a
+  synthetic GBM check, and a test that README tables match the results JSON.
+
+### Changed
+- New dependency: `scikit-learn>=1.3`; `pandas>=2.2`.
+
+### Measured
+- Test year 2025-12-01 → 2026-11-30: GBM lead 1 d 2.11% MAPE / 128.2 MW MAE
+  (hot days 3.01%); GBM lead 2 d 2.47% / 148.4 MW. Day 1 baselines on the
+  same hours: naive yesterday 6.19%, linear regression 6.17%.
+
 ## 0.1.0 — 2026-12-07 (Day 1)
 
 ### Added
