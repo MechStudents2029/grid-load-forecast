@@ -16,8 +16,14 @@ def pct(x):
     return f"{x:.2f}%"
 
 
-def row(label):
-    lines = [ln.replace("**", "") for ln in README.splitlines()]
+def section(start, end):
+    """README text from the first ``start`` marker up to the next ``end`` marker."""
+    a = README.index(start)
+    return README[a:README.index(end, a)]
+
+
+def row(label, text=None):
+    lines = [ln.replace("**", "") for ln in (text or README).splitlines()]
     lines = [ln for ln in lines if ln.startswith(f"| {label} |")]
     assert len(lines) == 1, f"expected exactly one README row for {label!r}"
     return lines[0]
@@ -52,9 +58,12 @@ def test_day2_table_matches_json(label, key):
     assert cells == expected
 
 
+DAY2_HZ = section("GBM MAPE by hours since the origin", "Takeaways")
+
+
 def test_day2_horizon_table_matches_json():
     for band, vals in DAY2["mape_by_horizon_%_lead1d"].items():
         label = band.replace("-", "–").replace("h", " h")
-        cells = [c.strip() for c in row(label).strip("|").split("|")][1:]
+        cells = [c.strip() for c in row(label, DAY2_HZ).strip("|").split("|")][1:]
         assert cells == [pct(vals["gbm [lead 1d]"]), pct(vals["naive_yesterday [lead 1d]"]),
                          pct(vals["linear_regression [rolling refit]"])]
