@@ -352,6 +352,9 @@ Takeaways:
   are largest. CQR does best there because the quantile model already widens
   its band on hot hours. Monthly coverage of the GBM band ranges from 64.5%
   (Jan 2026) to 95.2% (Oct 2026).
+- Per-month results, where the sequence model wins/loses, the top-10 peak
+  days and coverage by temperature are in
+  [`docs/results-day3.md`](docs/results-day3.md).
 - For the Day 4 demo, [`results/day3_demo_forecasts.json`](results/day3_demo_forecasts.json)
   holds every test hour: actual, GBM, sequence, ensemble, band, temperature
   and a hot-day flag.
