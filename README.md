@@ -15,13 +15,16 @@ hour and the weather. Getting tomorrow's load right matters to:
   reports hot-day error separately.
 
 This repo builds the forecasting stack step by step, with honest baselines
-first. **Status: in progress — Day 2 (gradient boosting + rolling-origin backtest).**
+first. **Status: in progress — Day 3 (sequence model + 80% prediction bands).**
 
 **Headline (measured, test year Dec 2025 – Nov 2026):** a gradient-boosted
 tree model with lagged load, weather and a holiday calendar forecasts the
 next day's hourly load at **2.11% MAPE** vs **6.19%** for "same hour
 yesterday" and 6.17% for the Day 1 linear model; on 90°F+ days **3.01%**
-vs 8.01–8.54%.
+vs 8.01–8.54%. Day 3 adds a small neural sequence model that reads the past
+week and predicts the whole next day: **1.65% MAPE** on its own, **1.62%**
+averaged with the GBM, with a conformal **80% band that covers 81.6%** of
+actual hours (mean width 319 MW) — but only ~65% on 90°F+ days.
 
 ## Data
 
@@ -217,6 +220,142 @@ Takeaways:
 - Per-month errors, the 10 highest-load days, holiday-day errors and feature
   importance are in [`docs/results-day2.md`](docs/results-day2.md).
 
+## Sequence model + 80% prediction bands (Day 3)
+
+### Sequence model
+
+Instead of hand-picked lags, a small neural network reads the **whole last
+week** and emits the **whole next day** in one shot
+(`gridload/sequence.py`). One sample per local target day $D$, issued at
+origin $o$ (00:00 local on $D$ for lead 1 d, on $D-1$ for lead 2 d):
+
+- **input** $x_D$ (253 numbers): the 168 hourly log-loads observed in
+  $[o-168\text{ h}, o)$ written relative to their last-24-h mean
+  $\ell_D = \frac{1}{24}\sum_{k=1}^{24}\log y_{o-k}$; $\ell_D$ itself and the
+  week's mean relative to it; daily mean/max/min temperature of the 7 history
+  days; the target day's 24 hourly temperatures and dew points (weather is
+  again treated as a perfect forecast); day-of-week one-hot, holiday flags,
+  $\sin/\cos$ of day-of-year;
+- **output** $\hat z_D \in \mathbb{R}^{24}$, one value per local-hour slot,
+  with $\hat y_{D,h} = \exp(\ell_D + \hat z_{D,h})$. Predicting the *shape*
+  relative to the current level, rather than raw MW, lets one network serve
+  winter (~5 GW) and summer (~10 GW) days.
+
+DST: the 25-hour day's two 01:00 hours share slot 1; on the 23-hour day the
+missing 02:00 slot is interpolated for training only.
+
+The network is a one-hidden-layer MLP (multi-output regression):
+
+$$\hat z = W_2\,\mathrm{ReLU}(W_1 \tilde x + b_1) + b_2,\qquad W_1\in\mathbb{R}^{32\times 253},$$
+
+trained on standardised inputs/targets $\tilde x, \tilde z$ with
+$\min_W \frac{1}{2n}\sum_D \lVert \tilde z_D - \hat z_D\rVert^2 + \frac{\lambda}{2n}\lVert W\rVert^2$
+($\lambda = 1$), Adam (lr $10^{-3}$), early stopping on the last 15% of
+training days, averaged over 5 random seeds (scikit-learn `MLPRegressor`; no
+GPU or PyTorch needed — ~4 s per monthly re-fit on CPU). With only ~700–1,050
+training days the model has to be small: the width (32) and $\lambda$ were
+picked from a 7-config grid on a **pre-test validation window
+(Jun–Nov 2025)**, never on the test year (3 seeds per config there,
+5 in the final model). A wider net, hidden layers (256, 128) with
+$\lambda = 0.01$, overfit: 2.61% vs 2.05% validation MAPE for (32,), $\lambda = 1$.
+
+### Prediction bands
+
+All bands are nominal **80%** (a 10%–90% band), evaluated on the same test
+hours. Three ways to build them:
+
+1. **Quantile GBM.** Fit the Day 2 GBM with the *pinball loss* instead of
+   squared error. For quantile level $\tau$,
+   $$\rho_\tau(u) = \max(\tau u,\ (\tau-1)u),\qquad u = y - q,$$
+   whose expected value is minimised exactly at the $\tau$-quantile of $y$.
+   One model each for $\tau = 0.1, 0.5, 0.9$ (on log load; log is monotone,
+   so quantiles carry over).
+2. **Rolling split-conformal** around any point forecast $\hat y$. Score
+   past hours by $s_t = |\log y_t - \log \hat y_t|$. For target day $D$ and
+   local hour $h$, take the $n=90$ scores of the same hour on days
+   $D-90 \dots D-1$ (all observed by $D$'s origin; the backtest starts
+   2025-09-01 so 90 out-of-sample days exist on 2025-12-01) and
+   $$q_{D,h} = \text{the } \lceil (n+1)(1-\alpha)\rceil / n \text{ empirical quantile},\qquad [\hat y\,e^{-q},\ \hat y\,e^{q}].$$
+   If scores are exchangeable this guarantees $\ge 1-\alpha$ coverage with
+   no distributional assumption; load errors are not exchangeable
+   (seasons, heat waves), so coverage is only approximately nominal — which
+   is why it is measured below.
+3. **CQR** (conformalized quantile regression): with the raw quantile band
+   $[l, u]$, score $s_t = \max(\log l_t - \log y_t,\ \log y_t - \log u_t)$
+   and widen (or shrink) both ends by the same rolling quantile $q$.
+
+Band quality: **coverage** (share of actual hours inside, target 80%),
+**mean width**, and the **interval score** (lower is better), which
+rewards narrow bands but charges $2/\alpha$ per MW of miss:
+$$\mathrm{IS} = (u-l) + \tfrac{2}{\alpha}(l-y)\,\mathbb 1[y<l] + \tfrac{2}{\alpha}(y-u)\,\mathbb 1[y>u].$$
+
+### Results (measured)
+
+Run: `python scripts/sequence.py` (≈5–10 min on 8 CPU cores, 15 monthly
+re-fits of 9 models; output in
+[`results/day3_sequence.json`](results/day3_sequence.json)). Same test year
+and hours as Day 2 (2025-12-01 → 2026-11-30, 8,760 h, 23 hot days); the GBM
+rows reproduce Day 2 exactly.
+
+| Model | MAPE | MAE (MW) | Hot-day MAPE | Daily-peak MAPE | Top-10 peak days MAPE | Top-10 bias (MW) | Peak-hour hit |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Mean of GBM + sequence, lead 1 d** | **1.62%** | **98.7** | **2.35%** | **1.79%** | 3.94% | −260.5 | 59.5% |
+| Sequence MLP, lead 1 d | 1.65% | 101.1 | 2.39% | 2.02% | 5.25% | −180.6 | 56.2% |
+| GBM + origin-recent load, lead 1 d | 1.99% | 121.1 | 2.86% | 2.13% | 3.58% | −312.1 | 55.9% |
+| GBM (Day 2), lead 1 d | 2.11% | 128.2 | 3.01% | 2.19% | 3.52% | −315.2 | 56.2% |
+| Quantile GBM median, lead 1 d | 2.22% | 133.9 | 2.98% | 2.26% | 3.06% | −253.6 | 54.8% |
+| Mean of GBM + sequence, lead 2 d | 2.05% | 123.3 | 3.15% | 2.00% | 4.53% | −337.4 | 57.3% |
+| Sequence MLP, lead 2 d | 2.34% | 139.2 | 3.17% | 2.32% | 5.28% | −210.8 | 57.8% |
+| GBM (Day 2), lead 2 d | 2.47% | 148.4 | 3.69% | 2.44% | 4.90% | −439.5 | 52.6% |
+| GBM + origin-recent load, lead 2 d | 2.47% | 148.7 | 3.52% | 2.42% | 4.75% | −450.7 | 53.4% |
+| Naive yesterday, lead 1 d | 6.19% | 372.0 | 8.54% | 6.71% | 7.85% | −694.1 | 44.4% |
+
+MAPE by hours since the origin (lead 1 d):
+
+| Hours ahead | Sequence MLP | GBM (Day 2) | GBM + origin-recent | Mean GBM + seq | Naive yesterday |
+|---:|---:|---:|---:|---:|---:|
+| 1–6 h | 0.84% | 1.99% | 1.71% | 1.21% | 4.66% |
+| 7–12 h | 1.61% | 2.05% | 1.93% | 1.54% | 7.39% |
+| 13–18 h | 2.20% | 2.31% | 2.26% | 1.95% | 7.26% |
+| 19–24 h | 1.94% | 2.10% | 2.07% | 1.76% | 5.45% |
+
+80% bands (lead 1 d):
+
+| Band (nominal 80%) | Coverage | Hot-day coverage | Below / above | Mean width (MW) | Width / load | Interval score (MW) |
+|---|---:|---:|---:|---:|---:|---:|
+| Quantile GBM 10–90% (raw) | 56.4% | 48.6% | 19.5% / 24.1% | 279.1 | 4.70% | 727.6 |
+| Conformal on GBM | 80.9% | 62.3% | 7.1% / 12.0% | 415.3 | 7.10% | 621.0 |
+| Conformal on sequence MLP | 81.5% | 65.9% | 9.1% / 9.4% | 334.2 | 5.55% | 471.3 |
+| **Conformal on mean GBM + seq** | **81.6%** | 64.7% | 7.5% / 10.9% | **318.7** | **5.39%** | **463.4** |
+| CQR (conformalized quantile GBM) | 81.9% | **72.3%** | 7.7% / 10.4% | 468.0 | 7.94% | 642.7 |
+
+Takeaways:
+
+- **The sequence model beats the Day 2 GBM** on overall MAPE (1.65% vs
+  2.11%), hot days (2.39% vs 3.01%) and at both leads — but it **loses on
+  the highest-load days** (top-10 peak MAPE 5.25% vs 3.52%), and much of its
+  edge sits in the first hours after the origin (0.84% vs 1.99% for 1–6 h).
+- Part of that edge is *information*, not architecture: the Day 2 GBM
+  only uses lags ≥ 24 h from each target hour, while the sequence model sees
+  the last hours before midnight. Giving the GBM the same last-observed
+  loads (`load_origin-{1,2,3,6,12}h`) closes about a quarter of the gap
+  (2.11% → 1.99%), so the rest comes from reading the whole week jointly
+  and predicting the day's shape relative to the current level.
+- The two models make different mistakes: their plain average is the best
+  point forecast (1.62%) and gives the tightest well-calibrated band.
+- **Raw quantile GBM bands are badly over-confident** (56% coverage for a
+  nominal 80%): trees fit to the training years understate out-of-sample
+  error. Conformal calibration on rolling out-of-sample residuals fixes
+  overall coverage for every method (80.9–81.9%).
+- **Coverage on hot days is still only 62–72%**: the 90-day calibration
+  window mixes in mild days, so the bands are too narrow exactly when errors
+  are largest. CQR does best there because the quantile model already widens
+  its band on hot hours. Monthly coverage of the GBM band ranges from 64.5%
+  (Jan 2026) to 95.2% (Oct 2026).
+- For the Day 4 demo, [`results/day3_demo_forecasts.json`](results/day3_demo_forecasts.json)
+  holds every test hour: actual, GBM, sequence, ensemble, band, temperature
+  and a hot-day flag.
+
 ## Quickstart
 
 ```bash
@@ -225,6 +364,7 @@ pip install -e ".[dev]"
 pytest -q                       # offline, synthetic-data tests
 python scripts/baselines.py     # downloads ~28 MB of public data, prints metrics
 python scripts/gbm.py           # Day 2 rolling-origin backtest (~1 min, CPU)
+python scripts/sequence.py      # Day 3 sequence model + bands (~5-10 min, CPU)
 ```
 
 ## Layout
@@ -240,8 +380,11 @@ gridload/
   gbm.py        HistGradientBoostingRegressor on log load
   backtest.py   monthly expanding-window rolling origin, daily-peak metrics
   metrics.py    MAE, MAPE
+  sequence.py   7-day window -> next-day 24 h MLP (DST-safe slots), rolling re-fit
+  intervals.py  pinball loss, interval score, quantile GBM, rolling conformal + CQR
 scripts/baselines.py   end-to-end Day 1 evaluation on real data
 scripts/gbm.py         end-to-end Day 2 backtest on real data
+scripts/sequence.py    end-to-end Day 3 backtest + bands + demo JSON export
 tests/                 pytest, synthetic data only (no network)
 ```
 
@@ -249,7 +392,7 @@ tests/                 pytest, synthetic data only (no network)
 
 - **Day 1 (done):** data pipeline, DST-safe resampling, seasonal-naive + linear baselines, CI.
 - **Day 2 (done):** gradient boosting (lagged load, rolling temperature, holidays) with a rolling-origin day-ahead backtest.
-- **Day 3:** small sequence model + uncertainty bands (quantile loss / conformal intervals).
+- **Day 3 (done):** small sequence model (MLP over the past week) + 80% bands (quantile GBM, rolling conformal, CQR).
 - **Day 4:** browser demo chart (actual vs forecast, hot-day highlight) deployed on Vercel.
 
 ## Limitations
@@ -261,9 +404,17 @@ tests/                 pytest, synthetic data only (no network)
 - The holiday calendar is used by the GBM only; the linear baseline still
   treats holidays as ordinary weekdays.
 - Monthly re-fits, one test year, one zone (N.Y.C.); GBM hyper-parameters
-  are fixed defaults, not tuned, and there is no uncertainty estimate yet.
+  are fixed defaults, not tuned; the sequence MLP was tuned only on a
+  pre-test window (Jun–Nov 2025) with a 7-config grid.
 - Trees cannot extrapolate and shrink rare extremes toward leaf averages:
   the GBM under-forecasts the hottest days' peaks (see 2026-07-02/03).
+- The bands are calibrated on the last 90 days of residuals: they hit 80%
+  over the year but under-cover hot days (62–72%) and swing between 64% and
+  95% by month. Seasonal or temperature-conditioned calibration is untested.
+- The sequence model is fed perfect-hindsight weather like the GBM, so its
+  bands also exclude weather-forecast error; real-world bands must be wider.
+- The sequence model is a plain MLP on a flattened week (no recurrence or
+  convolution); with ~3 years of data a GRU/CNN was not tried.
 - Behind-the-meter solar and other structural changes are not modelled.
 - Not affiliated with NYISO or Con Edison; for research/education only.
 

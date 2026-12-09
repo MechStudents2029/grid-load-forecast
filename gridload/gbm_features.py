@@ -116,3 +116,19 @@ def horizon_hours(ts_utc: pd.DatetimeIndex, lead_days: int = 1) -> np.ndarray:
     """Hours from the forecast origin to the *end* of each target hour (1-based)."""
     origin = forecast_origin(ts_utc, lead_days)
     return np.asarray((ts_utc - origin) / pd.Timedelta(hours=1)).astype(int) + 1
+
+
+def origin_load_features(y: pd.Series, origin: pd.DatetimeIndex, hours=(1, 2, 3, 6, 12)) -> pd.DataFrame:
+    """Load in the last hours *before the origin*, y(origin - k h), for every target row.
+
+    Unlike ``lag_feature`` (fixed lag from the target hour), these columns are
+    the same for all 24 hours of a forecast day: the most recent observations
+    available when the forecast is issued. Day 2's GBM did not use them; Day 3
+    adds them as an ablation so the GBM sees the same recent history as the
+    sequence model.
+    """
+    out = pd.DataFrame(index=y.index)
+    for k in hours:
+        src = origin - pd.Timedelta(hours=k)
+        out[f"load_origin-{k}h"] = y.reindex(src).to_numpy()
+    return out
