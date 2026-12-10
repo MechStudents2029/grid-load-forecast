@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.4.0 — 2026-12-10 (Day 4)
+
+### Added
+- `web/`: a static browser demo (Vite + TypeScript, no runtime dependencies, no API keys),
+  deployed at <https://grid-load-forecast.vercel.app>. It plots actual vs next-day forecast load
+  for the whole test year, with toggles for GBM / sequence MLP / ensemble, the 80% conformal
+  band, hot-day (≥ 90°F) shading and a temperature overlay. Navigation: wheel zoom, drag pan,
+  Day/Week/Month/Year presets, a date picker, a slider and a list to jump to any hot day.
+  Hover tooltips show each hour's values.
+- Headline cards are read from `results/day3_sequence.json`. Window metrics (MAPE, MAE, band
+  coverage and width) are recomputed live in the browser.
+- `web/test/metrics.test.ts` (vitest): the TypeScript metrics reproduce the Python results, and
+  `web/public/` JSON stays byte-identical to `results/`.
+- `tests/test_demo_export.py`: the demo export covers all 8,760 test hours and matches the Day 3
+  headline MAPE, band coverage and width, and hot-day count.
+- CI `demo` job (`npm ci`, typecheck, test, build). README demo section, badges, screenshot,
+  and `docs/web-demo.md`.
+
+### Changed
+- Version bumped to 0.4.0. No change to the Python models or results.
+
+## 0.3.0 — 2026-12-09 (Day 3)
+
+### Added
+- `gridload.sequence`: an MLP that reads the past week (168 h of log load relative to the last
+  day's level, daily temperature stats, target-day temperature and dew point, calendar) and
+  predicts all 24 local-hour slots of the next day. DST-safe slots; refit monthly.
+- `gridload.intervals`: pinball loss, interval score, quantile GBM, rolling per-hour conformal
+  bands and CQR.
+- `scripts/sequence.py`, writing `results/day3_sequence.json` and the hourly demo export
+  `results/day3_demo_forecasts.json`.
+- Docs: Day 3 error analysis (`docs/results-day3.md`).
+- Tests: sequence windows and slots, interval metrics and conformal calibration, README Day 3
+  tables vs JSON.
+
+### Measured
+- Test year 2025-12-01 → 2026-11-30, lead 1 d: sequence MLP 1.65% MAPE, GBM 2.11%, mean of both
+  1.62%. The conformal 80% band on the mean covers 81.6% of hours (64.7% on hot days), with a
+  mean width of 318.7 MW. The raw quantile-GBM 10–90% band covers only 56.4%.
+
 ## 0.2.0 — 2026-12-08 (Day 2)
 
 ### Added
