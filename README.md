@@ -1,5 +1,8 @@
 # grid-load-forecast
 
+[![CI](https://github.com/MechStudents2029/grid-load-forecast/actions/workflows/ci.yml/badge.svg)](https://github.com/MechStudents2029/grid-load-forecast/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/demo-grid--load--forecast.vercel.app-4cc3c3)](https://grid-load-forecast.vercel.app)
+
 **Forecasting New York City's hourly electricity demand from free, public data.**
 
 NYC's grid zone ("N.Y.C.", NYISO Zone J) draws roughly 4–11 GW depending on the
@@ -15,7 +18,7 @@ hour and the weather. Getting tomorrow's load right matters to:
   reports hot-day error separately.
 
 This repo builds the forecasting stack step by step, with honest baselines
-first. **Status: in progress — Day 3 (sequence model + 80% prediction bands).**
+first. **Status: Day 4: [live browser demo](https://grid-load-forecast.vercel.app) of the test-year forecasts.**
 
 **Headline (measured, test year Dec 2025 – Nov 2026):** a gradient-boosted
 tree model with lagged load, weather and a holiday calendar forecasts the
@@ -359,6 +362,30 @@ Takeaways:
   holds every test hour: actual, GBM, sequence, ensemble, band, temperature
   and a hot-day flag.
 
+## Live demo (Day 4)
+
+**<https://grid-load-forecast.vercel.app>** is a static page (Vite + TypeScript, no runtime
+dependencies, no API keys) that charts every hour of the test year. It shows the actual load,
+the next-day forecasts (GBM, sequence MLP and their mean, each toggleable), the 80% conformal
+band, shaded hot days (max ≥ 90°F) and a temperature overlay. Zoom with the wheel, pan by
+dragging, or use the Day/Week/Month/Year presets, the date picker, the slider or the hot-day list.
+Hovering shows each hour's actual, forecasts, % errors, band and temperature.
+
+[![Demo screenshot: week of 2026-06-29, the heat wave with the test year's peak load](docs/img/demo.png)](https://grid-load-forecast.vercel.app)
+
+- The forecasts are **precomputed** by `scripts/sequence.py` and stored in
+  [`results/day3_demo_forecasts.json`](results/day3_demo_forecasts.json). The headline cards
+  come from [`results/day3_sequence.json`](results/day3_sequence.json). `web/public/` holds
+  byte-identical copies, and a vitest test fails if they drift.
+- The browser **recomputes** MAPE, MAE, band coverage and width for whatever window is visible.
+  It also recomputes the full-year numbers shown under each card. Vitest checks that the
+  TypeScript metrics reproduce the Python results: all three models' MAPE, MAE and hot-day MAPE;
+  band coverage overall and on hot days; band width; MAPE by month; and the 23 hot days.
+- The default view is the week of the test year's peak hour (10,468 MW, 2026-07-02 15:00 EDT).
+  In that week the 80% band covers only 60.1% of hours, which shows the hot-day under-coverage
+  noted above.
+- How to read the chart: [`docs/web-demo.md`](docs/web-demo.md).
+
 ## Quickstart
 
 ```bash
@@ -368,6 +395,7 @@ pytest -q                       # offline, synthetic-data tests
 python scripts/baselines.py     # downloads ~28 MB of public data, prints metrics
 python scripts/gbm.py           # Day 2 rolling-origin backtest (~1 min, CPU)
 python scripts/sequence.py      # Day 3 sequence model + bands (~5-10 min, CPU)
+cd web && npm ci && npm test && npm run dev   # Day 4 demo at http://localhost:5173
 ```
 
 ## Layout
@@ -389,6 +417,7 @@ scripts/baselines.py   end-to-end Day 1 evaluation on real data
 scripts/gbm.py         end-to-end Day 2 backtest on real data
 scripts/sequence.py    end-to-end Day 3 backtest + bands + demo JSON export
 tests/                 pytest, synthetic data only (no network)
+web/                   Day 4 browser demo (Vite + TS); src/metrics.ts, test/ (vitest), public/ = results copies
 ```
 
 ## Roadmap
@@ -396,7 +425,7 @@ tests/                 pytest, synthetic data only (no network)
 - **Day 1 (done):** data pipeline, DST-safe resampling, seasonal-naive + linear baselines, CI.
 - **Day 2 (done):** gradient boosting (lagged load, rolling temperature, holidays) with a rolling-origin day-ahead backtest.
 - **Day 3 (done):** small sequence model (MLP over the past week) + 80% bands (quantile GBM, rolling conformal, CQR).
-- **Day 4:** browser demo chart (actual vs forecast, hot-day highlight) deployed on Vercel.
+- **Day 4 (done):** browser demo chart (actual vs forecast, 80% band, hot-day highlight, temperature) deployed on Vercel: <https://grid-load-forecast.vercel.app>.
 
 ## Limitations
 
