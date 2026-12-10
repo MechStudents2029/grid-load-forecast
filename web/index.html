@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>grid-load-forecast — NYC hourly load vs next-day forecast</title>
+    <meta name="description" content="Interactive chart of NYC (NYISO Zone J) hourly electricity load vs next-day forecasts with an 80% prediction band, hot-day highlight and temperature overlay." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>⚡</text></svg>" />
+  </head>
+  <body>
+    <header>
+      <h1>NYC hourly electricity load vs next-day forecast</h1>
+      <p class="sub">
+        NYISO Zone J (N.Y.C.), test year <span id="span"></span>. Every forecast is issued at 00:00 local for the next 24 hours
+        (lead 1 day) by a model refit monthly on data before the test hour. Numbers below are read from the repo's
+        <code>results/</code> files.
+        <a href="https://github.com/MechStudents2029/grid-load-forecast">Source on GitHub</a>
+      </p>
+    </header>
+
+    <section id="cards" class="cards" aria-label="Headline metrics (precomputed)"></section>
+
+    <section class="panel">
+      <div class="controls">
+        <fieldset id="models"><legend>Forecast</legend></fieldset>
+        <fieldset>
+          <legend>Layers</legend>
+          <label><input type="checkbox" id="showBand" checked /> 80% band</label>
+          <label><input type="checkbox" id="showTemp" checked /> Temperature</label>
+          <label><input type="checkbox" id="showHot" checked /> Hot days (≥ <span class="thr"></span>°F)</label>
+        </fieldset>
+        <fieldset>
+          <legend>Window</legend>
+          <div class="seg" id="spans">
+            <button data-days="1">Day</button><button data-days="7" class="on">Week</button><button data-days="31">Month</button><button data-days="366">Year</button>
+          </div>
+          <label>Start <input type="date" id="date" /></label>
+          <button id="prev" title="Previous window">◀</button><button id="next" title="Next window">▶</button>
+        </fieldset>
+        <fieldset>
+          <legend>Jump to hot day</legend>
+          <select id="hot"></select>
+        </fieldset>
+      </div>
+      <input type="range" id="slider" min="0" max="0" value="0" aria-label="Scroll through the test year" />
+      <div class="chartwrap">
+        <canvas id="chart"></canvas>
+        <div id="tip" class="tip" hidden></div>
+      </div>
+      <p class="hint">Scroll to zoom, drag to pan, hover for values. The slider scrolls through the year.</p>
+      <div id="window" class="window" aria-live="polite"></div>
+    </section>
+
+    <section class="panel" id="months">
+      <h2>MAPE by month (precomputed, lead 1 day)</h2>
+      <div id="monthbars"></div>
+    </section>
+
+    <footer>
+      Data: <a href="https://mis.nyiso.com/public/P-58Blist.htm">NYISO</a> real-time load (public);
+      weather by <a href="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0). Forecasts are precomputed by
+      <code>scripts/sequence.py</code>; the browser only draws them and recomputes window metrics.
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

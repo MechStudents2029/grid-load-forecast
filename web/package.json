@@ -1,0 +1,22 @@
+{
+  "name": "grid-load-forecast-demo",
+  "version": "0.4.0",
+  "private": true,
+  "description": "In-browser demo for grid-load-forecast: NYC hourly load vs next-day forecasts (GBM, sequence MLP, ensemble) with the 80% conformal band, hot-day highlight and temperature overlay.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Adam Rouzaqui",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.1"
+  }
+}
